@@ -5,8 +5,13 @@
 <body>
 <header><b>Stock Meta</b><span>Adobe Stock মেটাডাটা এডিটর</span></header>
 <main>
-<input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.svg,.eps,.ai,image/*" hidden>
-<button class="big" id="add">+ ছবি / ভেক্টর বাছাই করুন</button>
+<section id="br">
+<div class="row"><button id="up">⬆ উপরে</button><button class="q" data-p="DCIM">DCIM</button><button class="q" data-p="Pictures">Pictures</button><button class="q" data-p="Download">Download</button></div>
+<div id="path"></div>
+<div id="list"></div>
+<button class="big" id="all">এই ফোল্ডারের সব ছবি বাছুন</button>
+<label class="chk"><input type="checkbox" id="bak"> সেভের আগে ব্যাকআপ রাখুন (StockMetaBackup ফোল্ডারে)</label>
+</section>
 <div id="grid"></div>
 <section id="ed" hidden>
 <div id="fname"></div>
@@ -22,11 +27,11 @@
 <div id="stars"></div>
 <div class="row">
 <button id="copy">কিওয়ার্ড/রেটিং সব ছবিতে কপি</button>
-<button id="saveOne">এই ছবি সেভ</button>
+<button id="saveOne">এই ছবিতেই সেভ</button>
 </div>
 </section>
 <div class="row" id="bar" hidden>
-<button id="saveAll">সব সেভ</button>
+<button id="saveAll">সব ছবিতেই সেভ</button>
 <button id="csv">Adobe Stock CSV</button>
 </div>
 <div id="msg"></div>

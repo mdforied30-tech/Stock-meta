@@ -1,7 +1,7 @@
 (()=>{
 const $=id=>document.getElementById(id);
 const TL=200,KL=50;
-let items=[],cur=-1,shareMode=false,pending=[];
+let items=[],cur=-1,dir='';
 const enc=s=>new TextEncoder().encode(s);
 const cat=(...a)=>{const n=a.reduce((s,x)=>s+x.length,0),o=new Uint8Array(n);let p=0;for(const x of a){o.set(x,p);p+=x.length}return o};
 const u16=n=>new Uint8Array([(n>>8)&255,n&255]);
@@ -69,39 +69,98 @@ function svgWrite(txt,m){
  return s.replace(/<svg\b[^>]*>/,t=>t.endsWith('/>')?t:t+md);
 }
 const meta=it=>({title:it.title.trim(),desc:(it.desc.trim()+(it.tags.trim()?' '+it.tags.trim():'')).trim(),kw:parseKw(it.kw),rating:it.rating});
-async function build(it){
+function buildBytes(it,old){
  const m=meta(it);
- if(it.kind==='svg')return enc(svgWrite(await it.file.text(),m));
- const buf=await it.file.arrayBuffer();
- if(it.kind==='jpg')return jpegWrite(buf,m);
- if(it.kind==='png')return pngWrite(buf,m);
+ if(it.kind==='svg')return enc(svgWrite(new TextDecoder().decode(old),m));
+ if(it.kind==='jpg')return jpegWrite(old,m);
+ if(it.kind==='png')return pngWrite(old,m);
  throw new Error('এই ফরম্যাটে সরাসরি লেখা যায় না, CSV ব্যবহার করুন');
+}
+function readMeta(u8,kind){
+ const t=new TextDecoder('utf-8').decode(kind==='svg'?u8:u8.subarray(0,300000));
+ const g=re=>{const m=t.match(re);return m?m[1]:''};
+ const un=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+ const title=un(g(/<dc:title>(?:<rdf:Alt>\s*<rdf:li[^>]*>)?([^<]*)/));
+ const desc=un(g(/<dc:description>(?:<rdf:Alt>\s*<rdf:li[^>]*>)?([^<]*)/));
+ const sub=g(/<dc:subject>([\s\S]*?)<\/dc:subject>/);
+ const kw=[...sub.matchAll(/<rdf:li[^>]*>([^<]*)<\/rdf:li>/g)].map(x=>un(x[1]));
+ const rating=+g(/xmp:Rating="(\d)"/)||0;
+ return{title,desc,kw,rating};
 }
 
 const P=(window.Capacitor&&window.Capacitor.Plugins)||{};
+const FS=P.Filesystem,DIR='EXTERNAL_STORAGE';
 const b64=u8=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(new Blob([u8]))});
-async function out(name,u8){
- if(P.Filesystem&&!shareMode){
-  try{await P.Filesystem.writeFile({path:'StockMeta/'+name,data:await b64(u8),directory:'DOCUMENTS',recursive:true});return}catch(e){shareMode=true}
- }
- if(P.Filesystem&&P.Share){
-  const r=await P.Filesystem.writeFile({path:'StockMeta/'+name,data:await b64(u8),directory:'CACHE',recursive:true});
-  pending.push(r.uri);return;
- }
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8]));a.download=name;a.click();
+async function readBytes(path){
+ const r=await FS.readFile({path,directory:DIR});
+ const bin=atob(r.data),u=new Uint8Array(bin.length);
+ for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+ return u;
 }
-async function flush(){
- if(pending.length){const f=pending;pending=[];await P.Share.share({title:'Stock Meta',files:f})}
+async function writeBytes(path,u8){
+ await FS.writeFile({path,data:await b64(u8),directory:DIR,recursive:true});
 }
+const join=(d,n)=>d?d+'/'+n:n;
 const msg=t=>$('msg').textContent=t;
+const isImg=n=>/\.(jpe?g|png|svg|eps|ai)$/i.test(n);
+
+function addItem(f,path){
+ let i=items.findIndex(x=>x.path===path);
+ if(i<0){
+  const ext=(f.name.split('.').pop()||'').toLowerCase();
+  const kind=['jpg','jpeg'].includes(ext)?'jpg':ext==='png'?'png':ext==='svg'?'svg':'other';
+  items.push({path,name:f.name,ext,kind,url:f.uri?window.Capacitor.convertFileSrc(f.uri):'',title:'',desc:'',kw:'',tags:'',rating:0,done:false,loaded:false});
+  i=items.length-1;
+ }
+ return i;
+}
+let lastFiles=[];
+async function openDir(p){
+ dir=p;$('path').textContent='/'+p;
+ if(!FS){$('list').textContent='এটা APK অ্যাপে চালান।';return}
+ try{
+  const r=await FS.readdir({path:p,directory:DIR});
+  const list=r.files.filter(f=>!f.name.startsWith('.')&&(f.type==='directory'||isImg(f.name)))
+   .sort((a,b)=>(a.type==='directory'?0:1)-(b.type==='directory'?0:1)||a.name.localeCompare(b.name));
+  lastFiles=list.filter(f=>f.type!=='directory');
+  $('list').innerHTML='';
+  if(!list.length)$('list').textContent='খালি ফোল্ডার';
+  list.forEach(f=>{
+   const d=document.createElement('div');d.className='it';
+   const path=join(p,f.name);
+   if(f.type==='directory'){
+    d.innerHTML='<div class="ic">📁</div>';d.append(f.name);
+    d.onclick=()=>openDir(path);
+   }else{
+    const on=items.some(x=>x.path===path);if(on)d.classList.add('on');
+    if(['jpg','jpeg','png','svg'].includes(f.name.split('.').pop().toLowerCase())&&f.uri){
+     const im=document.createElement('img');im.loading='lazy';im.src=window.Capacitor.convertFileSrc(f.uri);d.appendChild(im);
+    }else d.innerHTML='<div class="ic">📄</div>';
+    d.append(f.name);
+    d.onclick=async()=>{store();const i=addItem(f,path);await select(i);d.classList.add('on')};
+   }
+   $('list').appendChild(d);
+  });
+ }catch(e){
+  $('list').textContent='ফোল্ডার খোলা যায়নি। Settings → Apps → Stock Meta → Permissions → Files and media → "Allow management of all files" চালু করুন, তারপর অ্যাপ আবার খুলুন।\n('+(e.message||e)+')';
+ }
+}
+$('up').onclick=()=>openDir(dir.includes('/')?dir.slice(0,dir.lastIndexOf('/')):'');
+document.querySelectorAll('.q').forEach(b=>b.onclick=()=>openDir(b.dataset.p));
+$('all').onclick=async()=>{
+ store();let first=-1;
+ lastFiles.forEach(f=>{const i=addItem(f,join(dir,f.name));if(first<0)first=i});
+ if(first>=0)await select(first);
+ await openDir(dir);msg(lastFiles.length+'টি ফাইল যোগ হয়েছে');
+};
 
 function render(){
  $('grid').innerHTML='';
  items.forEach((it,i)=>{
   const d=document.createElement('div');d.className='th'+(i===cur?' sel':'');
-  if(it.kind!=='other'){const im=document.createElement('img');im.src=it.url;d.appendChild(im)}else d.textContent=it.ext.toUpperCase();
+  if(it.url&&it.kind!=='other'){const im=document.createElement('img');im.src=it.url;d.appendChild(im)}else d.textContent=it.ext.toUpperCase();
   if(it.done){const c=document.createElement('i');c.textContent='✓';d.appendChild(c)}
-  d.onclick=()=>{store();cur=i;load();render()};
+  d.onclick=()=>{store();select(i)};
   $('grid').appendChild(d);
  });
  $('bar').hidden=!items.length;
@@ -126,53 +185,63 @@ function store(){
 }
 function load(){
  const it=items[cur];$('ed').hidden=!it;if(!it)return;
- $('fname').textContent=it.file.name;
+ $('fname').textContent=it.path;
  $('title').value=it.title;$('desc').value=it.desc;$('kw').value=it.kw;$('tags').value=it.tags;
  stars();counts();
 }
+async function select(i){
+ cur=i;const it=items[i];
+ if(!it.loaded&&it.kind!=='other'){
+  it.loaded=true;
+  try{
+   const m=readMeta(await readBytes(it.path),it.kind);
+   if(m.title||m.kw.length||m.desc){it.title=m.title;it.desc=m.desc;it.kw=m.kw.join(', ');it.rating=m.rating}
+  }catch(e){}
+ }
+ load();render();
+}
 ['title','kw'].forEach(id=>$(id).addEventListener('input',counts));
 
-$('add').onclick=()=>$('pick').click();
-$('pick').onchange=e=>{
- for(const f of e.target.files){
-  const ext=(f.name.split('.').pop()||'').toLowerCase();
-  const kind=['jpg','jpeg'].includes(ext)?'jpg':ext==='png'?'png':ext==='svg'?'svg':'other';
-  items.push({file:f,ext,kind,url:kind==='other'?'':URL.createObjectURL(f),title:'',desc:'',kw:'',tags:'',rating:0,done:false});
- }
- e.target.value='';
- if(cur<0&&items.length)cur=0;
- load();render();
-};
 $('copy').onclick=()=>{
  store();const s=items[cur];
  items.forEach(it=>{it.kw=s.kw;it.tags=s.tags;it.rating=s.rating});
  msg('কিওয়ার্ড, হ্যাশট্যাগ ও রেটিং সব ছবিতে কপি হয়েছে');
 };
 async function saveItem(it){
- try{await out(it.file.name,await build(it));it.done=true;return true}
- catch(e){msg(it.file.name+': '+e.message);return false}
+ const old=await readBytes(it.path);
+ if($('bak').checked)await writeBytes('StockMetaBackup/'+it.name,old);
+ await writeBytes(it.path,buildBytes(it,old));
+ const chk=readMeta(await readBytes(it.path),it.kind);
+ it.done=true;it.loaded=true;
+ return chk;
 }
 $('saveOne').onclick=async()=>{
  store();const it=items[cur];
  if(parseKw(it.kw).length>KL||it.title.length>TL)return msg('Title বা Keyword লিমিট ছাড়িয়েছে');
- if(await saveItem(it)){await flush();msg('সেভ হয়েছে: '+it.file.name+(shareMode?'':'\nফোল্ডার: Documents/StockMeta'))}
+ try{
+  const c=await saveItem(it);
+  msg('✔ একই ফাইলে সেভ হয়েছে:\n'+it.path+'\nফাইলে পাওয়া Title: '+(c.title||'(নেই)')+'\nKeywords: '+c.kw.length+'টি, Rating: '+c.rating);
+ }catch(e){msg(it.name+': '+(e.message||e))}
  render();
 };
 $('saveAll').onclick=async()=>{
- store();let ok=0,skip=[];
+ store();let ok=0,bad=[];
  for(const it of items){
-  if(it.kind==='other'||!it.title.trim()){skip.push(it.file.name);continue}
-  if(await saveItem(it))ok++;
+  if(it.kind==='other'||!it.title.trim()){bad.push(it.name);continue}
+  try{await saveItem(it);ok++}catch(e){bad.push(it.name)}
  }
- await flush();render();
- msg(ok+'টি সেভ হয়েছে'+(skip.length?'\nবাদ (Title নেই বা ফরম্যাট সাপোর্ট নেই): '+skip.join(', '):''));
+ render();
+ msg(ok+'টি ছবিতে সরাসরি সেভ হয়েছে'+(bad.length?'\nবাদ (Title নেই/সাপোর্ট নেই/এরর): '+bad.join(', '):''));
 };
 $('csv').onclick=async()=>{
  store();
  const q=s=>'"'+s.replace(/"/g,'""')+'"';
  const rows=['Filename,Title,Keywords,Category,Releases'];
- items.forEach(it=>{const m=meta(it);rows.push([q(it.file.name),q(m.title),q(m.kw.join(',')),'',''].join(','))});
- await out('adobe_stock.csv',cat(new Uint8Array([0xEF,0xBB,0xBF]),enc(rows.join('\r\n'))));
- await flush();msg('CSV তৈরি হয়েছে');
+ items.forEach(it=>{const m=meta(it);rows.push([q(it.name),q(m.title),q(m.kw.join(',')),'',''].join(','))});
+ try{
+  await writeBytes(join(dir,'adobe_stock.csv'),cat(new Uint8Array([0xEF,0xBB,0xBF]),enc(rows.join('\r\n'))));
+  msg('CSV সেভ হয়েছে: /'+join(dir,'adobe_stock.csv'));
+ }catch(e){msg(e.message||e)}
 };
+openDir('');
 })();
