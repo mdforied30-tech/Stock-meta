@@ -114,45 +114,62 @@ function addItem(f,path){
  }
  return i;
 }
-let lastFiles=[];
-async function openDir(p){
- dir=p;$('path').textContent='/'+p;
- if(!FS){$('list').textContent='এটা APK অ্যাপে চালান।';return}
- try{
-  const r=await FS.readdir({path:p,directory:DIR});
-  const list=r.files.filter(f=>!f.name.startsWith('.')&&(f.type==='directory'||isImg(f.name)))
-   .sort((a,b)=>(a.type==='directory'?0:1)-(b.type==='directory'?0:1)||a.name.localeCompare(b.name));
-  lastFiles=list.filter(f=>f.type!=='directory');
-  $('list').innerHTML='';
-  if(!list.length)$('list').textContent='খালি ফোল্ডার';
-  list.forEach(f=>{
-   const d=document.createElement('div');d.className='it';
-   const path=join(p,f.name);
-   if(f.type==='directory'){
-    d.innerHTML='<div class="ic">📁</div>';d.append(f.name);
-    d.onclick=()=>openDir(path);
-   }else{
-    const on=items.some(x=>x.path===path);if(on)d.classList.add('on');
-    if(['jpg','jpeg','png','svg'].includes(f.name.split('.').pop().toLowerCase())&&f.uri){
-     const im=document.createElement('img');im.loading='lazy';im.src=window.Capacitor.convertFileSrc(f.uri);d.appendChild(im);
-    }else d.innerHTML='<div class="ic">📄</div>';
-    d.append(f.name);
-    d.onclick=async()=>{store();const i=addItem(f,path);await select(i);d.classList.add('on')};
-   }
-   $('list').appendChild(d);
-  });
- }catch(e){
-  $('list').textContent='ফোল্ডার খোলা যায়নি। Settings → Apps → Stock Meta → Permissions → Files and media → "Allow management of all files" চালু করুন, তারপর অ্যাপ আবার খুলুন।\n('+(e.message||e)+')';
+let gal=[],folder='',shown=60;
+async function scan(p,depth,out){
+ let r;try{r=await FS.readdir({path:p,directory:DIR})}catch(e){return}
+ for(const f of r.files){
+  if(f.name.startsWith('.'))continue;
+  const path=join(p,f.name);
+  if(f.type==='directory'){if(depth<4)await scan(path,depth+1,out)}
+  else if(/\.(jpe?g|png|svg)$/i.test(f.name))out.push({name:f.name,path,uri:f.uri,mtime:f.mtime||0,folder:p});
  }
 }
-$('up').onclick=()=>openDir(dir.includes('/')?dir.slice(0,dir.lastIndexOf('/')):'');
-document.querySelectorAll('.q').forEach(b=>b.onclick=()=>openDir(b.dataset.p));
-$('all').onclick=async()=>{
- store();let first=-1;
- lastFiles.forEach(f=>{const i=addItem(f,join(dir,f.name));if(first<0)first=i});
- if(first>=0)await select(first);
- await openDir(dir);msg(lastFiles.length+'টি ফাইল যোগ হয়েছে');
-};
+async function loadGallery(){
+ if(!FS){$('gal').textContent='এটা APK অ্যাপে চালান।';return}
+ $('gal').textContent='ছবি খোঁজা হচ্ছে...';
+ const out=[];
+ for(const r of ['DCIM','Pictures','Download'])await scan(r,0,out);
+ if(!out.length){
+  $('gal').textContent='কোনো ছবি পাওয়া যায়নি। Settings → Apps → Stock Meta → Permissions → Files and media → "Allow management of all files" চালু করে অ্যাপ আবার খুলুন।';
+  return;
+ }
+ gal=out.sort((a,b)=>b.mtime-a.mtime);folder='';shown=60;
+ drawChips();drawGal();
+}
+function drawChips(){
+ const c={};gal.forEach(f=>c[f.folder]=(c[f.folder]||0)+1);
+ $('chips').innerHTML='';
+ const mk=(label,val)=>{
+  const b=document.createElement('button');b.textContent=label;if(folder===val)b.className='on';
+  b.onclick=()=>{folder=val;shown=60;drawChips();drawGal()};$('chips').appendChild(b);
+ };
+ mk('সব ('+gal.length+')','');
+ Object.keys(c).sort().forEach(k=>mk(k.split('/').pop()+' ('+c[k]+')',k));
+}
+function drawGal(){
+ const list=gal.filter(f=>!folder||f.folder===folder);
+ $('gal').innerHTML='';
+ list.slice(0,shown).forEach(f=>{
+  const d=document.createElement('div');d.className='gt'+(items.some(x=>x.path===f.path)?' on':'');
+  const im=document.createElement('img');im.loading='lazy';im.decoding='async';im.src=window.Capacitor.convertFileSrc(f.uri);d.appendChild(im);
+  if(d.classList.contains('on')){const c=document.createElement('i');c.textContent='✓';d.appendChild(c)}
+  d.onclick=async()=>{
+   store();
+   const i=items.findIndex(x=>x.path===f.path);
+   if(i>=0){
+    items.splice(i,1);cur=items.length?Math.min(cur,items.length-1):-1;
+    if(cur>=0)await select(cur);else{load();render()}
+   }else await select(addItem(f,f.path));
+   drawGal();
+  };
+  $('gal').appendChild(d);
+ });
+ if(list.length>shown){
+  const b=document.createElement('button');b.className='full';b.textContent='আরও দেখুন';
+  b.onclick=()=>{shown+=60;drawGal()};$('gal').appendChild(b);
+ }
+}
+$('refresh').onclick=loadGallery;
 
 function render(){
  $('grid').innerHTML='';
@@ -239,9 +256,9 @@ $('csv').onclick=async()=>{
  const rows=['Filename,Title,Keywords,Category,Releases'];
  items.forEach(it=>{const m=meta(it);rows.push([q(it.name),q(m.title),q(m.kw.join(',')),'',''].join(','))});
  try{
-  await writeBytes(join(dir,'adobe_stock.csv'),cat(new Uint8Array([0xEF,0xBB,0xBF]),enc(rows.join('\r\n'))));
-  msg('CSV সেভ হয়েছে: /'+join(dir,'adobe_stock.csv'));
+  await writeBytes('Download/adobe_stock.csv',cat(new Uint8Array([0xEF,0xBB,0xBF]),enc(rows.join('\r\n'))));
+  msg('CSV সেভ হয়েছে: Download/adobe_stock.csv');
  }catch(e){msg(e.message||e)}
 };
-openDir('');
+loadGallery();
 })();

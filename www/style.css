@@ -22,3 +22,11 @@ textarea,input{width:100%;background:#171a21;color:#e8eaf0;border:1px solid #2a2
 .it img{width:44px;height:44px;object-fit:cover;border-radius:6px;flex:none}
 .it .ic{width:44px;text-align:center;font-size:26px;flex:none}.it.on{background:#1d2a4a}
 .chk{display:flex;gap:8px;align-items:center;margin:8px 0 0;font-size:12px}.chk input{width:auto}
+
+#chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px;padding-bottom:4px}
+#chips button{flex:none;background:#222731;padding:6px 12px;font-size:12px;border-radius:16px}#chips button.on{background:#2b6cff}
+#gal{max-height:52vh;overflow:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:13px}
+.gt{aspect-ratio:1;background:#222731;border-radius:6px;overflow:hidden;position:relative;border:2px solid transparent}
+.gt img{width:100%;height:100%;object-fit:cover}.gt.on{border-color:#2b6cff}
+.gt i{position:absolute;right:3px;top:2px;color:#fff;background:#2b6cff;border-radius:50%;width:20px;height:20px;text-align:center;font-style:normal;font-size:13px;line-height:20px}
+#gal .full{grid-column:1/-1}
