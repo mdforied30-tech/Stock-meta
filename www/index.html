@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Stock Meta</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><b>Stock Meta</b><span>Adobe Stock মেটাডাটা এডিটর</span></header>
+<main>
+<input type="file" id="pick" multiple accept=".jpg,.jpeg,.png,.svg,.eps,.ai,image/*" hidden>
+<button class="big" id="add">+ ছবি / ভেক্টর বাছাই করুন</button>
+<div id="grid"></div>
+<section id="ed" hidden>
+<div id="fname"></div>
+<label>Title <small id="tc"></small></label>
+<textarea id="title" rows="2"></textarea>
+<label>Description</label>
+<textarea id="desc" rows="2"></textarea>
+<label>Keywords (কমা দিয়ে আলাদা) <small id="kc"></small></label>
+<textarea id="kw" rows="4"></textarea>
+<label>Hashtag</label>
+<input id="tags" placeholder="#nature #sunset">
+<label>Rating</label>
+<div id="stars"></div>
+<div class="row">
+<button id="copy">কিওয়ার্ড/রেটিং সব ছবিতে কপি</button>
+<button id="saveOne">এই ছবি সেভ</button>
+</div>
+</section>
+<div class="row" id="bar" hidden>
+<button id="saveAll">সব সেভ</button>
+<button id="csv">Adobe Stock CSV</button>
+</div>
+<div id="msg"></div>
+</main>
+<script src="app.js"></script>
+</body></html>
